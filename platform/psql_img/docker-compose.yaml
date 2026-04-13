@@ -1,13 +1,21 @@
 services:
   postgres:
     image: postgres:latest
-    container_name: postgres_image_db
+    container_name: nexthr_postgres
     restart: always
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: aivn2025
-      POSTGRES_DB: image_db
+      POSTGRES_USER: admin_hr
+      POSTGRES_PASSWORD: admin@123
+      POSTGRES_DB: nexthr_production
     ports:
       - "5454:5432"
     volumes:
       - ./postgres_data:/var/lib/postgresql/data
+    networks:
+          - backend-network
+
+networks:
+  frontend-network:
+    driver: bridge
+  backend-network:
+    driver: bridge

@@ -1,0 +1,105 @@
+version: '3.8'
+
+services:
+  # 1. Database (PostgreSQL) - Lưu trữ dữ liệu chính
+  nexthr-db:
+    image: postgres:16-alpine
+    container_name: nexthr_postgres
+    restart: always
+    env_file: .env
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    ports:
+      - "5454:5432"
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    networks:
+      - db-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # # 2. Redis (Caching & Session) - Tối ưu tốc độ
+  # nexthr-cache:
+  #   image: redis:7-alpine
+  #   container_name: nexthr_redis
+  #   restart: always
+  #   networks:
+  #     - cache-network
+  #   command: redis-server --save 60 1 --loglevel warning
+  #   healthcheck:
+  #     test: ["CMD", "redis-cli", "ping"]
+  #     interval: 5s
+  #     timeout: 3s
+  #     retries: 5
+
+  # # 3. RabbitMQ (Message Broker) - Xử lý hàng đợi
+  # nexthr-mq:
+  #   image: rabbitmq:3-management-alpine
+  #   container_name: nexthr_rabbitmq
+  #   restart: always
+  #   environment:
+  #     RABBITMQ_DEFAULT_USER: ${MQ_USER}
+  #     RABBITMQ_DEFAULT_PASS: ${MQ_PASSWORD}
+  #   ports:
+  #     - "15672:15672" # Management UI
+  #     - "5672:5672"   # Broker port
+  #   networks:
+  #     - msg-network
+  #   healthcheck:
+  #     test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+
+  # # 4. Backend (API) - Xử lý logic nghiệp vụ
+  # nexthr-backend:
+  #   build: 
+  #     context: ./backend
+  #     dockerfile: Dockerfile
+  #   container_name: nexthr_api
+  #   restart: always
+  #   env_file: .env
+  #   depends_on:
+  #     nexthr-db:
+  #       condition: service_healthy
+  #     nexthr-cache:
+  #       condition: service_healthy
+  #     nexthr-mq:
+  #       condition: service_healthy
+  #   networks:
+  #     - db-network
+  #     - cache-network
+  #     - msg-network
+  #     - frontend-network # Để giao tiếp với Frontend nếu dùng SSR
+  #   ports:
+  #     - "3000:3000"
+
+  # # 5. Frontend (UI) - Giao diện người dùng
+  # nexthr-frontend:
+  #   build:
+  #     context: ./frontend
+  #     dockerfile: Dockerfile
+  #   container_name: nexthr_ui
+  #   restart: always
+  #   ports:
+  #     - "80:80"
+  #   depends_on:
+  #     - nexthr-backend
+  #   networks:
+  #     - frontend-network
+
+# ---- CẤU HÌNH MẠNG PHÂN TÁCH (ISOLATED NETWORKS) ----
+networks:
+  db-network:
+  #   driver: bridge
+  # cache-network:
+  #   driver: bridge
+  # msg-network:
+  #   driver: bridge
+  # frontend-network:
+  #   driver: bridge
