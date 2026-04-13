@@ -1,66 +1,286 @@
-# NexusML – A Simple MLOps Framework
+# 🚀 BÀI TOÁN: Xây dựng hệ thống HRMS hiện đại với kiến trúc Event-Driven & CQRS
 
-## Overview
+## 1. 🎯 Mô tả bài toán
 
-NexusML is a highly modular and scalable MLOps framework designed to integrate deep learning models seamlessly into end-to-end machine learning pipelines. Unlike traditional approaches where the model dominates the workflow, NexusML treats the model as a central yet interchangeable component within a robust ecosystem of data pipelines, serving pipelines, and monitoring pipelines.
+Trong các hệ thống HRMS truyền thống, **SQL Server thường phải xử lý toàn bộ nghiệp vụ**, bao gồm:
 
-This project aims to provide a generalized MLOps solution that supports various machine learning models, enabling easy adaptation across different domains and architectures.
+* Ghi dữ liệu (transaction)
+* Truy vấn phức tạp (JOIN nhiều bảng)
+* Search (LIKE, full-text)
+* Tính toán nghiệp vụ (stored procedures)
+* Render báo cáo (VIEW)
 
-## Key Features
+👉 Điều này dẫn đến:
 
-:white_check_mark: Modular Design – Easily swap different models while keeping the MLOps pipeline intact.
+* ❌ Hiệu năng kém khi dữ liệu lớn
+* ❌ Khó scale khi số lượng user tăng
+* ❌ Khó tích hợp với hệ thống hiện đại
+* ❌ DB trở thành bottleneck
 
-:white_check_mark: Data Pipeline Integration – Supports real-time and batch data processing with Kafka, Airflow, and PostgreSQL.
+---
 
-:white_check_mark: Model Serving – Deploy models efficiently with FastAPI, optimized for both batch inference and real-time predictions.
+## 2. 🧠 Mục tiêu hệ thống
 
-:white_check_mark: Continuous Monitoring – Track performance, detect data drift, and log experiments using Prometheus, Grafana, Loki, and MLflow.
+Thiết kế lại hệ thống HRMS theo hướng:
 
-:white_check_mark: CI/CD for MLOps – Automate deployment and model retraining with GitHub Actions, Jenkins, and MLflow Model Registry.
+* Tách biệt **Read / Write (CQRS)**
+* Áp dụng **Event-Driven Architecture**
+* Tối ưu hiệu năng cho:
 
-:white_check_mark: Scalability & Flexibility – Designed for deep learning, but extensible for any ML model, from classical to transformer-based architectures.
+  * Search nhanh (<50ms)
+  * High throughput (≥5000 request/s)
+* Dễ mở rộng (scalable)
+* Thân thiện với Python (FastAPI + SQLAlchemy)
 
-## Tech Stack
+---
 
-- Orchestration: Airflow, Jenkins
-- Data Streaming & Storage: Kafka, PostgreSQL, MinIO
-- Model Serving: FastAPI, TensorFlow Serving, TorchServe
-- Monitoring & Logging: Prometheus, Grafana, Loki, MLflow
-- CI/CD & Deployment: Docker, Kubernetes, GitHub Actions
+## 3. ⚙️ Stack công nghệ
 
-## Getting Started
+Hệ thống sử dụng:
 
-### 1. Clone the repository
+* **Backend:** FastAPI (Python)
+* **Database (Write):** SQL Server
+* **Message Broker:** Kafka
+* **Cache:** Redis
+* **Search Engine:** Elasticsearch
+* **Async Worker:** Celery
+* **Storage:** MinIO (S3-compatible)
 
-```bash
-git clone https://github.com/ThuanNaN/NexusML.git
+---
 
-git submodule update --init --recursive
+## 4. 🧩 Bài toán thiết kế Database
+
+### ❗ Yêu cầu
+
+Database phải:
+
+* Chỉ tập trung vào **ghi dữ liệu (Write DB)**
+* Đảm bảo **ACID**
+* Thiết kế chuẩn để:
+
+  * Map trực tiếp với ORM (SQLAlchemy)
+  * Dễ maintain
+* Không chứa logic phức tạp (NO business logic)
+
+---
+
+## 5. ✅ Giải pháp thiết kế
+
+### 5.1 Nguyên tắc thiết kế
+
+* ❌ Loại bỏ hoàn toàn `VIEW`
+* ❌ Không dùng Stored Procedure để xử lý nghiệp vụ
+* ✅ Chỉ lưu dữ liệu "clean"
+* ✅ Dùng `BIGINT` cho bảng lớn
+* ✅ Có `CreatedAt`, `UpdatedAt`, `DeletedAt`
+* ✅ Lưu file qua URL (MinIO/S3)
+* ✅ Dùng `ROWVERSION` cho tracking (CDC/Kafka)
+
+---
+
+## 6. 🧱 Kiến trúc hệ thống tổng thể
+
+Hệ thống được chia thành 3 layer chính:
+
+### 6.1 WRITE FLOW (Command)
+
+```
+Client → FastAPI → SQL Server
 ```
 
-## Future Roadmap
+* Ghi dữ liệu qua ORM
+* Đảm bảo tính toàn vẹn
 
-- [ ] Data pipeline
-- [ ] Model Serving
-- [ ] Continuous Monitoring
-- [ ] CI/CD for MLOps
-- [ ] Scalability & Flexibility
+---
 
-## Contributions
+### 6.2 EVENT FLOW
 
-Contributions are welcome! Feel free to open an issue or submit a pull request to improve NexusML.
+```
+SQL → Kafka → Worker → (Elasticsearch / Redis / SQL)
+```
 
-## License
+* Phát event khi có thay đổi
+* Đồng bộ dữ liệu sang hệ thống khác
 
-MIT License – Free to use and modify for any project.
+---
 
+### 6.3 READ FLOW (Query)
 
+```
+Client → FastAPI → Elasticsearch / Redis
+```
 
-git submodule update --init --recursive
+* Không query SQL trực tiếp
+* Tối ưu tốc độ đọc
 
-jenkins: 44129f95515a48d3a0ceb3790b3136b7
-jenkins - aivn2025
+---
 
-ngrok: 19522312@gm.uit.edu.vn
-url: https://known-husky-allegedly.ngrok-free.app
-plugin: 
+## 7. 🔄 Data Flow chi tiết
+
+---
+
+## 7.1 📌 Quản lý nhân sự (Employee)
+
+### Flow:
+
+1. HR tạo nhân viên
+2. FastAPI ghi vào SQL Server
+3. Phát event `EmployeeCreated` → Kafka
+4. Worker xử lý:
+
+   * Join dữ liệu
+   * Convert thành JSON phẳng
+5. Đẩy vào Elasticsearch
+
+### Khi search:
+
+* Query → Elasticsearch
+* Response < 50ms
+* Không JOIN SQL
+
+---
+
+## 7.2 ⚡ Chấm công realtime (High Throughput)
+
+### Bài toán:
+
+* 5000 nhân viên check-in cùng lúc
+
+### Flow:
+
+1. Máy chấm công → FastAPI
+2. FastAPI → Kafka (10ms)
+3. Celery Worker:
+
+   * Batch insert vào SQL
+4. Job nền:
+
+   * Tính công
+   * Update trạng thái
+
+👉 SQL không bị quá tải
+
+---
+
+## 7.3 ⚡ Cache dữ liệu (Redis)
+
+### Áp dụng cho:
+
+* Departments
+* Positions
+* Config hệ thống
+
+### Flow:
+
+* App start → load cache
+* Query → Redis (~1ms)
+* Update → invalidate cache
+
+---
+
+## 7.4 🔍 Search nâng cao (Elasticsearch)
+
+### Use cases:
+
+* Search nhân viên
+* Search CV ứng viên
+* Filter nhiều điều kiện
+
+👉 Không dùng SQL LIKE / JOIN
+
+---
+
+## 7.5 📁 File Storage (MinIO)
+
+### Flow:
+
+1. Upload file → FastAPI
+2. Upload → MinIO
+3. Lưu URL vào DB
+
+👉 DB nhẹ, dễ backup
+
+---
+
+## 8. 🧮 Bài toán tính lương động (Dynamic Payroll)
+
+### Vấn đề:
+
+* Công thức lương thay đổi liên tục
+* Mỗi công ty khác nhau
+
+---
+
+### ❌ Cách cũ:
+
+* Hard-code trong SQL
+* Stored procedure dài hàng nghìn dòng
+
+---
+
+### ✅ Cách mới:
+
+#### Lưu công thức:
+
+```
+THUC_LINH = LUONG_CO_BAN - THUE + THUONG
+```
+
+#### Thực thi:
+
+* Celery Worker
+* Parse expression bằng Python (`asteval`)
+* Tính toán runtime
+
+---
+
+### 🎯 Ưu điểm:
+
+* No-code / Low-code
+* Linh hoạt cực cao
+* Không cần sửa backend
+
+---
+
+## 9. 🇻🇳 Nghiệp vụ đặc thù Việt Nam
+
+### Thuế TNCN / Bảo hiểm
+
+* Dùng `ValidFrom`, `ValidTo`
+* Không xóa dữ liệu → giữ lịch sử
+
+---
+
+### Config luật:
+
+* Lưu Redis:
+
+  * Giảm trừ gia cảnh
+  * Tỷ lệ BHXH
+* Update không cần deploy
+
+---
+
+## 10. 🧭 Tổng kết kiến trúc
+
+| Thành phần    | Vai trò          |
+| ------------- | ---------------- |
+| SQL Server    | Write DB (ACID)  |
+| Kafka         | Event streaming  |
+| Redis         | Cache + Session  |
+| Elasticsearch | Search           |
+| Celery        | Async processing |
+| MinIO         | File storage     |
+
+---
+
+## 11. 🎯 Summary
+
+Hệ thống này giải quyết triệt để các vấn đề của HRMS truyền thống:
+
+* 🚀 Scale tốt (horizontal scaling)
+* ⚡ Hiệu năng cao
+* 🔄 Tách biệt rõ read/write
+* 🧩 Dễ mở rộng module
+* 🧠 Linh hoạt nghiệp vụ
+
